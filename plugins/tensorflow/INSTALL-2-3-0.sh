@@ -11,12 +11,12 @@ cudaCompute=$(cat /sys/module/tegra_fuse/parameters/tegra_chip_id)
 # 24 : TX2
 # 25 : Xavier NX and AGX Xavier
 
-DIR="$(pwd)"
+DIR=$(dirname $0)
+echo $DIR
 echo "Replacing package.json for tfjs 2.3.0..."
 wget -O $DIR/package.json https://cdn.shinobi.video/binaries/tensorflow/2.3.0/package.json
 echo "Removing existing Tensorflow Node.js modules..."
-npm uninstall @tensorflow/tfjs-node-gpu --unsafe-perm
-npm uninstall @tensorflow/tfjs-node --unsafe-perm
+rm -rf node_modules
 npm install yarn -g --unsafe-perm --force
 
 installJetsonFlag=false
@@ -61,7 +61,10 @@ nonInteractiveFlag=false
 if [ "$installJetsonFlag" = true ] || [ "$installArmFlag" = true ] || [ "$installGpuFlag" = true ]; then
 	nonInteractiveFlag=true
 fi
-
+manualInstallRequirements() {
+	npm install --unsafe-perm
+	npm install @tensorflow/tfjs-backend-cpu@2.3.0 @tensorflow/tfjs-backend-webgl@2.3.0 @tensorflow/tfjs-converter@2.3.0 @tensorflow/tfjs-core@2.3.0 @tensorflow/tfjs-layers@2.3.0 @tensorflow/tfjs-node@2.3.0 --unsafe-perm
+}
 runRebuildCpu() {
 	npm rebuild @tensorflow/tfjs-node --build-addon-from-source --unsafe-perm
 }
@@ -73,27 +76,33 @@ runRebuildGpu() {
 installJetson() {
 	installGpuFlag=true
 	npm install @tensorflow/tfjs-node-gpu@2.3.0 --unsafe-perm
-	cd node_modules/@tensorflow/tfjs-node-gpu
+	customBinaryLocation="node_modules/@tensorflow/tfjs-node-gpu/scripts/custom-binary.json"
     case cudaCompute in
       "33" )  # Nano and TX1
-        echo '{"tf-lib": "https://cdn.shinobi.video/binaries/tensorflow/2.3.0/libtensorflow.tar.gz"}' > "scripts/custom-binary.json"
+        echo '{"tf-lib": "https://cdn.shinobi.video/binaries/tensorflow/2.3.0/libtensorflow.tar.gz"}' > "$customBinaryLocation"
         ;;
       "25" )  # Xavier NX and AGX Xavier
-        echo '{"tf-lib": "https://cdn.shinobi.video/binaries/tensorflow/2.3.0-xavier/libtensorflow.tar.gz"}' > "scripts/custom-binary.json"
+        echo '{"tf-lib": "https://cdn.shinobi.video/binaries/tensorflow/2.3.0-xavier/libtensorflow.tar.gz"}' > "$customBinaryLocation"
         ;;
       * )     # default
-        echo '{"tf-lib": "https://cdn.shinobi.video/binaries/tensorflow/2.3.0/libtensorflow.tar.gz"}' > "scripts/custom-binary.json"
+        echo '{"tf-lib": "https://cdn.shinobi.video/binaries/tensorflow/2.3.0/libtensorflow.tar.gz"}' > "$customBinaryLocation"
         ;;
     esac
+    manualInstallRequirements
+    chmod -R 777 .
+    runRebuildGpu
 }
 
 installGpuRoute() {
 	installGpuFlag=true
+    manualInstallRequirements
 	npm install @tensorflow/tfjs-node-gpu@2.3.0 --unsafe-perm
 }
 
 installNonGpuRoute() {
+    manualInstallRequirements
 	npm install @tensorflow/tfjs-node@2.3.0 --unsafe-perm
+    runRebuildCpu
 }
 
 
@@ -139,15 +148,7 @@ else
 		installNonGpuRoute
 	fi
 fi
-
-npm install --unsafe-perm
-npm audit fix --force
-
-if [ "$installGpuFlag" = true ]; then
-	runRebuildGpu
-else
-	runRebuildCpu
-fi
+# npm audit fix --force
 if [ ! -e "$DIR/conf.json" ]; then
 	dontCreateKeyFlag=false
     echo "Creating conf.json"
